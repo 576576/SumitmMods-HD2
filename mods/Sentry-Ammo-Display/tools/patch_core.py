@@ -115,12 +115,6 @@ ALIASES = (
 # 武装补给舱与补给车共用一挺自行炮塔。清单里每条类型都试一遍，实际只会命中它自己的
 # 那一条——game_object_is_type 与 schema 校验会挡掉其余候选项。
 WIDE = (
-    ("29ae906ea485a7fa",
-     "content/fac_helldivers/hellpod/expandable_cover/expandable_cover"),
-    ("2eecd0b1fa49630",
-     "content/fac_helldivers/equipment/support_weapons/grenade_launcher/grenade_launcher"),
-    ("73681ffd58fa1a90",
-     "content/fac_helldivers/hellpod/ammo_rack_mounted_turret/ammo_rack_mounted_turret"),
     ("85c1edb038ec24e",
      "content/fac_helldivers/vehicles/frv/armaments/frv_mg/frv_mg"),
     ("444880f62ca7eae8",
@@ -130,13 +124,19 @@ WIDE = (
 
 
 # 只注册模型与资源路径、绑定另有来源的 unit：
-# 补给车车体的绑定在 LATE_BINDINGS 里，这里负责让它进 census 白名单；
-# 补给舱体是附属部件，只用来确认它在场上，不参与识别。
+# 补给车车体、补给舱的枪、榴弹发射器的绑定在 LATE_BINDINGS 里，这里负责让它们
+# 进 census 白名单；补给舱体与墙体是附属部件，只确认在场，不参与识别。
 CENSUS_EXTRA = (
     ("9b2140378640432e",
      "content/fac_helldivers/vehicles/frv_supply/frv_supply"),
     ("583ecde0d7718126",
      "content/fac_helldivers/hellpod/hellpod/hellpod"),
+    ("73681ffd58fa1a90",
+     "content/fac_helldivers/hellpod/ammo_rack_mounted_turret/ammo_rack_mounted_turret"),
+    ("2eecd0b1fa49630",
+     "content/fac_helldivers/equipment/support_weapons/grenade_launcher/grenade_launcher"),
+    ("29ae906ea485a7fa",
+     "content/fac_helldivers/hellpod/expandable_cover/expandable_cover"),
 )
 
 GROUPS = r'''
@@ -205,7 +205,7 @@ do
             ot.log('SENTRY-ALIAS no static binding for %s -> %s',base,path)
         end
     end
-    local function bind_all(new,path)
+    local function bind_all(new,path,skip)
         new=new:gsub('^0+','')
         P.models[new]=true
         P.model_resources[new]=path
@@ -215,7 +215,9 @@ do
         for i=1,count do
             local b=P.bindings[i]
             local t=b.type_hash
-            if have[t] then
+            -- 有专用绑定的类型不能参与通配：同一个模型挂到多个类型上，快照里
+            -- 两条记录会互相认领，双方计数都不为 1，一起被判不唯一而丢弃。
+            if have[t] and not (skip and skip[t]) then
                 have[t]=nil
                 local c={}
                 for k,v in pairs(b) do c[k]=v end
@@ -292,8 +294,11 @@ def alias_block():
     # 通配绑定排在 late 之后：它按「当前已有的每个 type_hash」克隆，跑在 late 之前
     # 就拿不到后注入的类型，FRV 这类共用晚期类型的挂件会一条都绑不上。
     lines.append(late_block())
+    if WIDE:
+        skip = ",".join("['%s']=true" % h for h, _, _, _, _ in LATE_TYPES)
+        lines.append("    local WIDE_SKIP={%s}\n" % skip)
     for new, path in WIDE:
-        lines.append("    bind_all('%s', '%s')\n" % (new, path))
+        lines.append("    bind_all('%s', '%s', WIDE_SKIP)\n" % (new, path))
     for new, path in CENSUS_EXTRA:
         lines.append("    P.models['%s']=true\n" % new)
         lines.append("    P.model_resources['%s']='%s'\n" % (new, path))
