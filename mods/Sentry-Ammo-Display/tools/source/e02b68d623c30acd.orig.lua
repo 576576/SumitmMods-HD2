@@ -2677,7 +2677,7 @@ return function(ot,profile)
                 problem='snapshot_conflicting_binding';break
             end
             if not kind then
-                kind={call=b.call,position_field=b.position_field,models={},metric_kind=metric_kind,
+                kind={type_hash=th,call=b.call,position_field=b.position_field,models={},metric_kind=metric_kind,
                     metric_min=spec.schema_min,metric_max=spec.schema_max,
                     heat_threshold=spec.static_heat_threshold,lifetime_seconds=spec.estimated_lifetime_seconds}
                 types[th]=kind

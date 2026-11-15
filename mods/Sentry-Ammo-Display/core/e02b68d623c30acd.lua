@@ -57,7 +57,7 @@ end,
 end)()
 local S=ot.engine
 local App,Unit=S.Application or {},S.Unit or {}
-local VERSION='1.5.38'
+local VERSION='1.5.39'
 local create_network = (function()
 -- Read-only ammunition/temperature and explicitly estimated Tesla lifetime provider.
 -- factory(ot, profile, identity) -> reset(world), sample(unit, model_hash), forget(unit),
@@ -2732,7 +2732,7 @@ return function(ot,profile)
                 problem='snapshot_conflicting_binding';break
             end
             if not kind then
-                kind={call=b.call,position_field=b.position_field,models={},metric_kind=metric_kind,
+                kind={type_hash=th,call=b.call,position_field=b.position_field,models={},metric_kind=metric_kind,
                     metric_min=spec.schema_min,metric_max=spec.schema_max,
                     heat_threshold=spec.static_heat_threshold,lifetime_seconds=spec.estimated_lifetime_seconds}
                 types[th]=kind
@@ -3991,19 +3991,6 @@ module.update=function(dt)
     return update_core(dt)
 end
 return module
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
