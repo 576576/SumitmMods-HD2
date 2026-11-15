@@ -57,7 +57,7 @@ end,
 end)()
 local S=ot.engine
 local App,Unit=S.Application or {},S.Unit or {}
-local VERSION='1.5.37'
+local VERSION='1.5.38'
 local create_network = (function()
 -- Read-only ammunition/temperature and explicitly estimated Tesla lifetime provider.
 -- factory(ot, profile, identity) -> reset(world), sample(unit, model_hash), forget(unit),
@@ -3490,17 +3490,17 @@ local function sample_ammo()
     local sampler=network and network.sample
     for i=1,#targets do
         local target=targets[(sample_cursor+i-1)%#targets+1]
-        -- invoke 只回传第一个返回值，采样失败的原因在第二个上，这里直接 pcall。
-        local ok,sampled,record=false,nil,nil
-        if type(sampler)=='function' then ok,sampled,record=pcall(sampler,target.unit,target.model_hash) end
-        if ok and sampled and type(record)=='table' and record.verified==true then
+        -- sample 成功时返回记录、失败时返回 nil 加原因；pcall 在前面多一个 true，
+        -- 所以返回值依次是 ok、记录、原因，第三个位置不是记录。
+        local ok,record,why=false,nil,nil
+        if type(sampler)=='function' then ok,record,why=pcall(sampler,target.unit,target.model_hash) end
+        status=status or {}
+        if ok and type(record)=='table' and record.verified==true then
             fresh[#fresh+1]=record
-            status=status or {}
             status[#status+1]=target.model_hash..':ok'
         else
             -- 采样失败时 sample 只返回原因、不打日志，型号一多就完全看不到卡在哪。
-            status=status or {}
-            status[#status+1]=target.model_hash..':'..(ok and tostring(record) or 'call_error')
+            status[#status+1]=target.model_hash..':'..(ok and tostring(why) or 'call_error')
         end
     end
     sample_cursor=(sample_cursor+1)%#targets
@@ -3991,35 +3991,6 @@ module.update=function(dt)
     return update_core(dt)
 end
 return module
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
