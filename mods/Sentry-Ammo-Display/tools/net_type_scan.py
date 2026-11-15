@@ -257,11 +257,12 @@ local function gr_poll(now)
                 if ok and type(r)=='number' then
                     local mok,m=pcall(GS.game_object_field,scan_session,id,'magazines_remaining')
                     local cok,c=pcall(GS.game_object_field,scan_session,id,'chamber_empty')
-                    local key=string.format('%d|%s|%s',r,tostring(mok and m or '?'),tostring(cok and c or '?'))
+                    local mtxt=(mok and type(m)=='number') and tostring(m) or '?'
+                    local ctxt=(cok and type(c)=='boolean') and tostring(c) or '?'
+                    local key=string.format('%d|%s|%s',r,mtxt,ctxt)
                     if gr_state[id]~=key then
                         scan_log('SENTRY-GR goid=%s type=%s rounds=%d mags=%s empty=%s was=%s',
-                            tostring(id),hash,r,tostring(mok and m or '?'),
-                            tostring(cok and c or '?'),tostring(gr_state[id] or 'nil'))
+                            tostring(id),hash,r,mtxt,ctxt,tostring(gr_state[id] or 'nil'))
                         gr_state[id]=key
                     end
                 end

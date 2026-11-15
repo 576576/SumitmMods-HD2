@@ -646,21 +646,32 @@ return function(ot, profile, identity)
                     if extra_ok and (type(extra)=='boolean' or finite(extra)) then row.aux[field_name]=extra end
                 end
             end
-            -- 车载枪械的 rounds_remaining 恒定，需要知道每个槽的类型与位宽才能判断
-            -- 它是不是被位宽截断了。只打印 schema 元数据，不读任何字段值。
-            if kind.type_hash=='17db8107' and not row.slot_logged then
+            -- 车载枪械真正的弹药槽名字取不到：离线名字表只覆盖 rounds_remaining。
+            -- 这里只打印 schema 自身的元数据（含每个字段对象各键的形态），不读任何字段值。
+            if kind.type_hash=='6876b30a' and not row.slot_logged then
+                row.slot_logged=true
                 local info_ok,info=pcall(Net.object_info,kind.call)
-                if info_ok and type(info)=='table' and type(info.fields)=='table' then
-                    local parts={}
-                    for slot=1,#kind.fields do
-                        local field=info.fields[slot]
-                        if type(field)=='table' then
-                            parts[#parts+1]=string.format('%d:%s/%s',slot,tostring(field.type),tostring(field.bits))
-                        end
+                if info_ok and type(info)=='table' then
+                    local top={}
+                    for k,v in pairs(info) do
+                        local ok2,shown=pcall(tostring,v)
+                        top[#top+1]=string.format('%s=%s(%s)',tostring(k),ok2 and shown or '?',type(v))
                     end
-                    row.slot_logged=true
-                    if type(ot.log)=='function' and #parts>0 then
-                        pcall(ot.log,'SENTRY-VSLOT type=%s %s',kind.type_hash,table.concat(parts,' '))
+                    if type(ot.log)=='function' then
+                        pcall(ot.log,'SENTRY-FI type=%s keys=%s',kind.type_hash,table.concat(top,','))
+                        if type(info.fields)=='table' then
+                            for slot=1,math.min(#kind.fields,4) do
+                                local field=info.fields[slot]
+                                if type(field)=='table' then
+                                    local parts={}
+                                    for k,v in pairs(field) do
+                                        local ok2,shown=pcall(tostring,v)
+                                        parts[#parts+1]=string.format('%s=%s(%s)',tostring(k),ok2 and shown or '?',type(v))
+                                    end
+                                    pcall(ot.log,'SENTRY-FF slot=%d %s',slot,table.concat(parts,' '))
+                                end
+                            end
+                        end
                     end
                 end
             end
