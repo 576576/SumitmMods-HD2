@@ -771,7 +771,10 @@ return function(ot,profile)
     -- 只有 x/y 还贴着车。放宽只给车体模型本身：这个类型经 bind_all 也挂在别的
     -- 模型上，按类型放宽会让它们一起去抢同一个对象。
     -- 三项合成一张表，只占一个 upvalue：下面那个大函数的 60 个名额已经很紧。
-    local VEHICLE={model='9b2140378640432e',type='6d745627',horiz2=8.0^2}
+    local VEHICLE={model='9b2140378640432e',type='6d745627',horiz2=8.0^2,
+        -- FRV 车上的炮塔在清单里没有对应类型，绑定是按「每个已知类型克隆一条」
+        -- 生成的，类型本身不构成判据，只能靠模型认。
+        mounted={['85c1edb038ec24e']=true,['444880f62ca7eae8']=true}}
     -- 该类型是否落在这个 unit 与这个对象之间。
     local function within(type_hash,u,c)
         local dx,dy=u.x-c.x,u.y-c.y
@@ -1313,35 +1316,41 @@ return function(ot,profile)
             for _,u in ipairs(units) do per_model[u.model_hash]=(per_model[u.model_hash] or 0)+1 end
             for _,c in ipairs(candidates) do
                 local t=c.kind.type_hash
-                if t==VEHICLE.type then per_type[t]=(per_type[t] or 0)+1 end
+                per_type[t]=(per_type[t] or 0)+1
             end
             for _,u in ipairs(units) do
-                if u.model_hash==VEHICLE.model and per_model[u.model_hash]==1 and not choice[u.unit] then
+                local mounted=VEHICLE.mounted[u.model_hash]==true
+                if (mounted or u.model_hash==VEHICLE.model) and per_model[u.model_hash]==1
+                    and not choice[u.unit] then
                     local best,best2=nil,nil
                     local p=established[u.unit]
                     if p then
                         -- 沿用旧锚点也必须先确认它现在仍是这个类型：空投舱换成车体后
                         -- 对象类型会变，此时继续认旧 goid 会让采样每帧 type_mismatch。
                         for _,c in ipairs(candidates) do
-                            if c.id==p.goid and not id_count[c.id]
-                                and c.kind.type_hash==VEHICLE.type and c.kind.models[u.model_hash] then
+                            if c.id==p.goid and not id_count[c.id] and c.kind.models[u.model_hash]
+                                and (mounted or c.kind.type_hash==VEHICLE.type) then
                                 best,best2=c,0
                             end
                         end
                     end
                     for _,c in ipairs(candidates) do
-                        if c.kind.type_hash==VEHICLE.type and c.kind.models[u.model_hash]
-                            and not id_count[c.id] then
+                        if c.kind.models[u.model_hash] and not id_count[c.id]
+                            and (mounted or c.kind.type_hash==VEHICLE.type) then
                             local dx,dy=u.x-c.x,u.y-c.y
                             local d2=dx*dx+dy*dy
-                            if d2<=VEHICLE.horiz2 and (not best2 or d2<best2) then best,best2=c,d2 end
+                            -- 车载对象的坐标钉在落点、不跟车，开动后距离可以任意大，
+                            -- 所以这里只取水平最近，不设上限。
+                            if (mounted or d2<=VEHICLE.horiz2) and (not best2 or d2<best2) then
+                                best,best2=c,d2
+                            end
                         end
                     end
                     if not best then
                         for _,c in ipairs(candidates) do
                             local t=c.kind.type_hash
-                            if t==VEHICLE.type and c.kind.models[u.model_hash] and per_type[t]==1
-                                and not id_count[c.id] then
+                            if c.kind.models[u.model_hash] and per_type[t]==1
+                                and not id_count[c.id] and (mounted or t==VEHICLE.type) then
                                 if best then best=false;break end
                                 best=c
                             end
@@ -1513,6 +1522,29 @@ return function(ot,profile)
                 if not last or now-last>=60 then
                     vehicle_logged[model]=now
                     pcall(ot.log,'SENTRY-IDENTITY vehicle model=%s type=%s pick=%s',model,c.kind.type_hash,tostring(c.id))
+                end
+            end
+        end
+        -- FRV 挂件的网络类型不在清单里，认不出来时只能靠候选的距离分布判断：
+        -- 候选为 0 说明它附近没有任何已知类型的对象，非 0 说明是类型或距离不对。
+        if type(ot.log)=='function' and candidates[1] then
+            for _,u in ipairs(units) do
+                if VEHICLE.mounted[u.model_hash] and not choice[u.unit] then
+                    local last=vehicle_logged[u.model_hash]
+                    if not last or now-last>=60 then
+                        vehicle_logged[u.model_hash]=now
+                        local n,near,nt=0,nil,nil
+                        for _,c in ipairs(candidates) do
+                            if c.kind.models[u.model_hash] then
+                                n=n+1
+                                local dx,dy=u.x-c.x,u.y-c.y
+                                local d2=dx*dx+dy*dy
+                                if not near or d2<near then near,nt=d2,c.kind.type_hash end
+                            end
+                        end
+                        pcall(ot.log,'SENTRY-NEAR model=%s candidates=%d nearest=%s distance=%.2f',
+                            u.model_hash,n,tostring(nt),near and math.sqrt(near) or -1)
+                    end
                 end
             end
         end
@@ -3238,9 +3270,8 @@ return {
     -- 墙上发射器的单位原点和墙根重合，全局 2.5 米会浮在 1.24 米高的墙上方一米多。
     -- 减到离墙顶约 0.65 米；再往下会陷进墙体，被深度缓冲挡住。
     -- 补给车车体原点在车底，车斗上的炮塔安装盘高 1.05 米、炮塔再高半米多，
-    -- 炮塔顶约 1.65 米。全局 2.5 米已在上方，这里只做微调：-0.3 时标签底
-    -- 落在炮塔顶上方约 0.5 米。
-    type_lift_delta={['17db8107']=-0.6,['4e64c4dc']=-1.75,['6d745627']=-0.3},
+    -- 炮塔顶约 1.65 米。全局 2.5 米正好在炮塔顶上方约 0.85 米，不再额外偏移。
+    type_lift_delta={['17db8107']=-0.6,['4e64c4dc']=-1.75,['6d745627']=0.0},
 }
 
 end)()

@@ -27,6 +27,9 @@ CELL = 64
 GRID = 8
 BODY = (102, 148, 80)
 SYMBOL = (237, 237, 237)
+# 武装补给舱的红通道是舱体、绿通道是舱顶那只小炮塔。其余图标都是本体绿、
+# 符号浅灰，这一个要反过来：舱体留浅灰，绿色只落在炮塔上。
+PALETTE = {"ammo_pod": (SYMBOL, BODY)}
 
 # 材质 icons_depth 采样的是这张图集，除了图标格，还必须有这两格：
 #   (0,7) 四角括号 —— 图标外框； (7,7) 纯白 —— 弹药条的取样点。
@@ -75,7 +78,7 @@ def composed(name):
         raise SystemExit("缺少图标 %s（先用 filediver 导出到 build/icons 或 build/_strat）" % path)
     src = Image.open(path).convert("RGB")
     r, g, _ = src.split()
-    body_ink, mark_ink = BODY, SYMBOL
+    body_ink, mark_ink = PALETTE.get(name, (BODY, SYMBOL))
     body = Image.new("RGBA", src.size, body_ink + (0,))
     body.putalpha(r)
     mark = Image.new("RGBA", src.size, mark_ink + (0,))
