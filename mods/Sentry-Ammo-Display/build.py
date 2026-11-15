@@ -237,6 +237,11 @@ def check(rt):
             raise SystemExit("分组 %s 的 lua 不是预期内容" % key)
     print("check: %d 个分组补丁的类型表与 lua 行均可用" % len(GROUPS))
 
+    # 探针跑在游戏里，出错会被 pcall 吞成「日志里什么都没有」，所以在这里先跑两帧。
+    sys.path.insert(0, str(ROOT / "tools"))
+    from probe_smoke import run as probe_smoke  # noqa: E402
+    probe_smoke()
+
 
 def apply_options(marks):
     """清单里一个必选加七个分组勾选，顺序即 GROUPS 的顺序。"""

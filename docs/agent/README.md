@@ -25,6 +25,7 @@ docs/agent/  这份文档
 
 | 文件 | 内容 |
 |---|---|
+| [diagnostics.md](diagnostics.md) | 诊断探针与日志判读：日志路径、`SENTRY-*` 判据、碰撞名工具、探针硬规矩 |
 | [toolchain.md](toolchain.md) | 工具链总览：hd2tool 命令、三个 exe、名表更新、实测结论 |
 | [unpacking.md](unpacking.md) | 解包指南：DSAR / Stingray bundle 格式、patch 重建、验证清单、已知限制 |
 | [network-identity.md](network-identity.md) | 运行时网络对象与 unit 的对应：类型/字段哈希、位置容差四档、诊断日志、崩溃红线 |
@@ -42,6 +43,12 @@ docs/agent/  这份文档
 
 ## 硬规矩
 
+- **开工先读，不许猜**：动手前按顺序读 `docs/agent/README.md` → 本页指向的专题文档 →
+  `.workbuddy/memory/MEMORY.md` → 当天日志。上下文被压缩后尤其如此：先确认「有哪个
+  工具、字段叫什么、哪条结论已坐实」，再改代码。已有的反查/扫描/校验工具不许重新发明。
+- **探针必须自己会报错**：跑在 `pcall` 里的诊断代码出错会被吞成「日志里什么都没有」，
+  和「没观测到」长得一模一样。改完先过 `tools/probe_smoke.py`，`build.py` 已内置。
+  详见 [diagnostics.md](diagnostics.md)。
 - **不许猜资源**：位置、hash、图标、字段含义都要有来源（游戏文件反查、骨骼矩阵、名表、本地化
   文本）。找不到就去找来源，不要用「看起来差不多」的资源顶上。
 - **运行时只读 schema 声明的字段**。`game_object_field` 读未声明的字段不是安全失败，
