@@ -776,7 +776,8 @@ return function(ot,profile)
     -- 全局唯一认领，也不能按位置容差匹配。统一走一对一配对。
     -- 三项合成一张表，只占一个 upvalue：下面那个大函数的 60 个名额已经很紧。
     local VEHICLE={body='9b2140378640432e',type='6d745627',
-        is={['9b2140378640432e']=true,['85c1edb038ec24e']=true,['444880f62ca7eae8']=true}}
+        is={['9b2140378640432e']=true,['85c1edb038ec24e']=true,['444880f62ca7eae8']=true},
+        gun={['6876b30a']=true}}
     -- 这个 unit 与这个对象在位置上是否是同一个（容差 EPS2）。
     local function within(u,c)
         -- 车载平台一律不走这层：在这里按距离命中会把同一个对象重复计数，
@@ -1350,6 +1351,41 @@ return function(ot,profile)
                 if not bestu then break end
                 unit_count[bestu.unit],id_count[bestc.id],choice[bestu.unit]=1,1,bestc
                 vehicle_choice[bestu.unit]=bestc
+            end
+        end
+        -- 车载枪械（VEHICLE.gun）没有位置字段，进不了候选，只能按「场上只有一个
+        -- 该类型对象」认领；同场有两把（野生 FRV、队友的车）时唯一性不成立，
+        -- 改为一对一配对：对象按 goid、单位按句柄都从新到旧，依次配掉。
+        do
+            local gun={}
+            for id,row in pairs(rows) do
+                if row.kind and VEHICLE.gun[row.kind.type_hash] and not id_count[id] then
+                    gun[#gun+1]=row
+                end
+            end
+            if #gun>0 then
+                local open={}
+                for _,u in ipairs(units) do
+                    if VEHICLE.is[u.model_hash] and u.model_hash~=VEHICLE.body
+                        and not choice[u.unit] then
+                        open[#open+1]=u
+                    end
+                end
+                table.sort(gun,function(a,b) return a.id<b.id end)
+                local gi=#gun
+                for i=#open,1,-1 do
+                    local u=open[i]
+                    while gi>=1 do
+                        local row=gun[gi]
+                        gi=gi-1
+                        if not id_count[row.id] and row.kind.models[u.model_hash] then
+                            local c={id=row.id,kind=row.kind,object_row=row,x=u.x,y=u.y,z=u.z}
+                            unit_count[u.unit],id_count[c.id],choice[u.unit]=1,1,c
+                            vehicle_choice[u.unit]=c
+                            break
+                        end
+                    end
+                end
             end
         end
         -- 结构类的 unit 原点与网络对象坐标并不重合，两米内再给一次机会；
@@ -2232,6 +2268,8 @@ return function(ot,config)
         ['61d9dda22a59e9bc']={u0=0.376953125,v0=0.001953125,u1=0.498046875,v1=0.123046875}, -- turret 加特林
         ['cbfe1fc7158347f3']={u0=0.001953125,v0=0.126953125,u1=0.123046875,v1=0.248046875}, -- aa_turret 机炮
         ['9b2140378640432e']={u0=0.751953125,v0=0.126953125,u1=0.873046875,v1=0.248046875}, -- frv_supply 补给车车体
+        ['85c1edb038ec24e']={u0=0.876953125,v0=0.126953125,u1=0.998046875,v1=0.248046875}, -- frv_mg 重机枪 FRV
+        ['444880f62ca7eae8']={u0=0.001953125,v0=0.251953125,u1=0.123046875,v1=0.373046875}, -- frv_flamethrower 喷火 FRV
     }
     local lift_delta=type(config.type_lift_delta)=='table' and config.type_lift_delta or {}
     local world,gui,disabled=nil,nil,false
@@ -3268,7 +3306,7 @@ return {
     -- 减到离墙顶约 0.65 米；再往下会陷进墙体，被深度缓冲挡住。
     -- 补给车车体原点在车底，车斗上的炮塔安装盘高 1.05 米、炮塔再高半米多，
     -- 炮塔顶约 1.65 米。全局 2.5 米正好在炮塔顶上方约 0.85 米，不再额外偏移。
-    type_lift_delta={['17db8107']=-0.6,['4e64c4dc']=-1.75,['6d745627']=0.0},
+    type_lift_delta={['17db8107']=-0.6,['6876b30a']=-0.6,['4e64c4dc']=-1.75,['6d745627']=0.0},
 }
 
 end)()
