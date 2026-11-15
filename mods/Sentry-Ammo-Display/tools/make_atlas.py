@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""把战备图标合成一张 4x4 图集，供 core 里的 icons 表按 UV 取用。
+"""把战备图标合成一张 8x8 图集，供 core 里的 icons 表按 UV 取用。
 
 图标资源（content/ui/shared/stratagem/icon_strat_hud_*）是 256x256 RGB：
 红通道是炮塔本体、绿通道是符号层，两者互斥。合成后本体染成绿色、符号层染成
-浅灰，alpha 取两层并集，缩到 128 一格。
+浅灰，alpha 取两层并集，缩到 64 一格。
 
 输入目录默认 build/icons（用 filediver 导出），只在本机生成素材时用；
 产物 images/icons_atlas.png 入库，构建时由 patch_atlas.py 写回归档。
@@ -23,42 +23,44 @@ EXTRA = ROOT.parents[1] / "build" / "_strat" / "content" / "ui" / "shared" / "st
 LOCAL = ROOT / "images" / "icons"
 TARGET = ROOT / "images" / "icons_atlas.png"
 
-CELL = 128
-GRID = 4
+CELL = 64
+GRID = 8
 BODY = (102, 148, 80)
 SYMBOL = (237, 237, 237)
-# 补给舱图标两色：舱体白、炮塔绿，和预览里的那一条弹药显示一致。
-PALETTE = {"ammo_pod": ((237, 237, 237), (60, 214, 92))}
 
-# 材质 icons_depth 采样的是这张图集，除了 12 个图标格，还必须有这两格：
-#   (0,3) 四角括号 —— 图标外框； (3,3) 纯白 —— 弹药条的取样点。
+# 材质 icons_depth 采样的是这张图集，除了图标格，还必须有这两格：
+#   (0,7) 四角括号 —— 图标外框； (7,7) 纯白 —— 弹药条的取样点。
 # 缺了它们 draw 仍然提交，但条和框都会变成全透明。
-FRAME_CELL = (0, 3)
-WHITE_CELL = (3, 3)
-CORNER_INSET = 6      # 括号描边中心线到格边的距离
-CORNER_ARM = 19       # 括号两条边的长度（含拐角）
-CORNER_RADIUS = 7     # 拐角圆弧半径
-CORNER_WIDTH = 2
-SS = 4                # 绘制时超采样倍数，缩小必须用 BOX，LANCZOS 会在硬边外留一圈振铃
+FRAME_CELL = (0, 7)
+WHITE_CELL = (7, 7)
+CORNER_INSET = 3      # 括号描边中心线到格边的距离
+CORNER_ARM = 10       # 括号两条边的长度（含拐角）
+CORNER_RADIUS = 4     # 拐角圆弧半径
+CORNER_WIDTH = 1
+SS = 8                # 绘制时超采样倍数，缩小必须用 BOX，LANCZOS 会在硬边外留一圈振铃
 
 # (列, 行, 图标名)；与 core/e02b68d623c30acd.lua 的 visual_profile.icons 一一对应。
+# 图集固定 512x512（纹理尺寸写死在资源表里，改不了），8x8 每格 64 像素。
 CELLS = (
     (0, 0, "defensive_turrets_manned_machinegun"),
     # 榴弹兵防卫墙没有纹理版图标，用 make_icons.py 从 xaml 光栅化的那张。
     (1, 0, "wall"),
     (2, 0, "defensive_turrets_machinegun"),
     (3, 0, "defensive_turrets_gatling"),
-    (0, 1, "defensive_turrets_mortar"),
-    (1, 1, "defensive_turrets_mortar_staticfield"),
-    (2, 1, "defensive_turrets_mortar_gas"),
-    (3, 1, "defensive_turrets_rocket"),
-    (0, 2, "defensive_turrets_autocannon"),
-    (1, 2, "flamethrower_turret"),
-    (2, 2, "laser_cannon_turret"),
-    (3, 2, "defensive_emplacements_teslatower"),
-    (1, 3, "anti_tank_emplacement"),
+    (4, 0, "defensive_turrets_mortar"),
+    (5, 0, "defensive_turrets_mortar_staticfield"),
+    (6, 0, "defensive_turrets_mortar_gas"),
+    (7, 0, "defensive_turrets_rocket"),
+    (0, 1, "defensive_turrets_autocannon"),
+    (1, 1, "flamethrower_turret"),
+    (2, 1, "laser_cannon_turret"),
+    (3, 1, "defensive_emplacements_teslatower"),
+    (4, 1, "anti_tank_emplacement"),
     # 这个在游戏里没有纹理版，靠 xaml / svg 光栅化。
-    (2, 3, "ammo_pod"),
+    (5, 1, "ammo_pod"),
+    (6, 1, "vehicle_frv_supply"),
+    (7, 1, "vehicle_frv_hmg"),
+    (0, 2, "vehicle_frv_flamer"),
 )
 
 
@@ -73,7 +75,7 @@ def composed(name):
         raise SystemExit("缺少图标 %s（先用 filediver 导出到 build/icons 或 build/_strat）" % path)
     src = Image.open(path).convert("RGB")
     r, g, _ = src.split()
-    body_ink, mark_ink = PALETTE.get(name, (BODY, SYMBOL))
+    body_ink, mark_ink = BODY, SYMBOL
     body = Image.new("RGBA", src.size, body_ink + (0,))
     body.putalpha(r)
     mark = Image.new("RGBA", src.size, mark_ink + (0,))
@@ -121,7 +123,7 @@ def main():
     atlas.paste(white_cell(), (WHITE_CELL[0] * CELL, WHITE_CELL[1] * CELL))
     for col, row, name in CELLS:
         box = atlas.crop((col * CELL, row * CELL, col * CELL + CELL, row * CELL + CELL)).getbbox()
-        if not box or box[0] < 2 or box[1] < 2 or box[2] > CELL - 2 or box[3] > CELL - 2:
+        if not box or box[0] < 1 or box[1] < 1 or box[2] > CELL - 1 or box[3] > CELL - 1:
             raise SystemExit("图标 %s 在格内被裁切：%s" % (name, box))
     TARGET.parent.mkdir(parents=True, exist_ok=True)
     atlas.save(TARGET)
