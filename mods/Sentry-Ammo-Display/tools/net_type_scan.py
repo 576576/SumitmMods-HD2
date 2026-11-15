@@ -197,8 +197,35 @@ local scan_last_new,scan_logged_objs=0,-1
 local scan_checked=false
 local scan_xcheck=nil            -- nil 未验证 / true 自造名与真名等效 / false 不等效
 
+-- 车载枪械候选类型。两者字段表同族（26/27 字段、第 24 槽 rounds、无位置字段），
+-- 只靠出现时间分不开，必须看开火时哪个对象的 rounds 在掉。
+local GUN_HASH={['6876b30a']=true,['e645b6ee']=true}
+local gun_seen={}             -- goid -> 上次记录的 rounds
+local gun_next=nil
+
 local function scan_log(fmt,...)
     if type(ot.log)=='function' then pcall(ot.log,fmt,...) end
+end
+
+local function gun_tick(now)
+    if scan_session==nil then return end
+    if gun_next~=nil and now<gun_next then return end
+    gun_next=now+0.25
+    local GS=ot.engine and ot.engine.GameSession
+    if type(GS)~='table' or type(GS.game_object_field)~='function' then return end
+    for id,hash in pairs(scan_known) do
+        if GUN_HASH[hash] then
+            local ok,value=pcall(GS.game_object_field,scan_session,id,'rounds_remaining')
+            if ok and type(value)=='number' then
+                local last=gun_seen[id]
+                if last~=value then
+                    gun_seen[id]=value
+                    scan_log('SENTRY-GUN goid=%s type=%s rounds=%s%s',tostring(id),hash,
+                        tostring(value),last~=nil and (' was='..tostring(last)) or '')
+                end
+            end
+        end
+    end
 end
 
 local function scan_pool()
@@ -235,6 +262,7 @@ local function scan_pos(session,id)
 end
 
 local function scan_tick(now)
+    gun_tick(now)
     if scan_started==nil then scan_started=now end
     if not scan_checked then
         scan_checked=true
