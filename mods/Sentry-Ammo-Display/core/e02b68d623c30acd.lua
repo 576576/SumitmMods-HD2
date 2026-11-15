@@ -57,7 +57,7 @@ end,
 end)()
 local S=ot.engine
 local App,Unit=S.Application or {},S.Unit or {}
-local VERSION='1.5.44'
+local VERSION='1.5.45'
 local create_network = (function()
 -- Read-only ammunition/temperature and explicitly estimated Tesla lifetime provider.
 -- factory(ot, profile, identity) -> reset(world), sample(unit, model_hash), forget(unit),
@@ -826,16 +826,18 @@ return function(ot,profile)
     -- 只有 x/y 还贴着车。放宽只给车体模型本身：这个类型经 bind_all 也挂在别的
     -- 模型上，按类型放宽会让它们一起去抢同一个对象。
     -- 三项合成一张表，只占一个 upvalue：下面那个大函数的 60 个名额已经很紧。
-    local VEHICLE={model='9b2140378640432e',type='6d745627',horiz2=8.0^2,
-        -- FRV 车上的炮塔在清单里没有对应类型，绑定是按「每个已知类型克隆一条」
-        -- 生成的，类型本身不构成判据，只能靠模型认。
-        mounted={['85c1edb038ec24e']=true,['444880f62ca7eae8']=true}}
-    -- 该类型是否落在这个 unit 与这个对象之间。
-    local function within(type_hash,u,c)
+    -- 补给车车体 body 与 FRV 车上的挂件都属于车载平台：网络对象钉在落点、不跟车，
+    -- 同型号可能同时有多台（队友带的、限时战备另发的、地图生成的），既不能靠
+    -- 全局唯一认领，也不能按位置容差匹配。统一走一对一配对。
+    -- 三项合成一张表，只占一个 upvalue：下面那个大函数的 60 个名额已经很紧。
+    local VEHICLE={body='9b2140378640432e',type='6d745627',
+        is={['9b2140378640432e']=true,['85c1edb038ec24e']=true,['444880f62ca7eae8']=true}}
+    -- 这个 unit 与这个对象在位置上是否是同一个（容差 EPS2）。
+    local function within(u,c)
+        -- 车载平台一律不走这层：在这里按距离命中会把同一个对象重复计数，
+        -- 两边都判不唯一。
+        if VEHICLE.is[u.model_hash] then return false end
         local dx,dy=u.x-c.x,u.y-c.y
-        if type_hash==VEHICLE.type and u.model_hash==VEHICLE.model then
-            return dx*dx+dy*dy<=VEHICLE.horiz2
-        end
         local dz=u.z-c.z
         return dx*dx+dy*dy+dz*dz<=EPS2
     end
@@ -1354,75 +1356,62 @@ return function(ot,profile)
                         nearest_unit_position={x=u.x,y=u.y,z=u.z}
                         nearest_network_vector={x=c.x,y=c.y,z=c.z}
                     end
-                    if within(c.kind.type_hash,u,c) then
+                    if within(u,c) then
                         unit_count[u.unit]=(unit_count[u.unit] or 0)+1
                         id_count[c.id]=(id_count[c.id] or 0)+1;choice[u.unit]=c
                     end
                 end
             end
         end
-        -- 车载武器的网络对象只固定在落点、不跟车，而且同族对象可能不止一个，
-        -- 按全局唯一判定会一直 not_unique。只对车体模型本身放宽：该模型在场上
-        -- 只有一个单位时，按水平最近取一个尚未被占用的候选；车开走之后退化为
-        -- 「全图该类型唯一对象」。已经配过的对象优先，避免车开动后锚点乱跳。
+        -- 车载武器的网络对象只固定在落点、不跟车，同型号车可能同时不止一台
+        -- （队友带的、限时战备另发的、地图上生成的），所以不能靠「模型全图唯一」
+        -- 认领，也不能要求距离在某个范围内。改为对每个车载模型做一对一贪心：
+        -- 先沿用已建立的锚点，剩下的每次取场上距离最近的一对配掉。
+        -- 车体只配 6d745627、挂件只配其它类型：挂件的绑定是「每个已知类型克隆一条」
+        -- 生成的，不排除车体类型就会抢走同场另一辆补给车的车体对象。
         local vehicle_choice={}
         do
-            local per_model,per_type={},{}
-            for _,u in ipairs(units) do per_model[u.model_hash]=(per_model[u.model_hash] or 0)+1 end
-            for _,c in ipairs(candidates) do
-                local t=c.kind.type_hash
-                per_type[t]=(per_type[t] or 0)+1
-            end
             for _,u in ipairs(units) do
-                local mounted=VEHICLE.mounted[u.model_hash]==true
-                if (mounted or u.model_hash==VEHICLE.model) and per_model[u.model_hash]==1
-                    and not choice[u.unit] then
-                    local best,best2=nil,nil
+                local body=u.model_hash==VEHICLE.body
+                if VEHICLE.is[u.model_hash] and not choice[u.unit] then
                     local p=established[u.unit]
                     if p then
-                        -- 沿用旧锚点也必须先确认它现在仍是这个类型：空投舱换成车体后
-                        -- 对象类型会变，此时继续认旧 goid 会让采样每帧 type_mismatch。
                         for _,c in ipairs(candidates) do
+                            -- 沿用旧锚点也必须先确认它现在仍是这个类型：空投舱换成车体后
+                            -- 对象类型会变，此时继续认旧 goid 会让采样每帧 type_mismatch。
                             if c.id==p.goid and not id_count[c.id] and c.kind.models[u.model_hash]
-                                and (mounted or c.kind.type_hash==VEHICLE.type) then
-                                best,best2=c,0
+                                and ((c.kind.type_hash==VEHICLE.type)==body) then
+                                unit_count[u.unit],id_count[c.id],choice[u.unit]=1,1,c
+                                vehicle_choice[u.unit]=c
                             end
                         end
-                    end
-                    for _,c in ipairs(candidates) do
-                        if c.kind.models[u.model_hash] and not id_count[c.id]
-                            and (mounted or c.kind.type_hash==VEHICLE.type) then
-                            local dx,dy=u.x-c.x,u.y-c.y
-                            local d2=dx*dx+dy*dy
-                            -- 车载对象的坐标钉在落点、不跟车，开动后距离可以任意大，
-                            -- 所以这里只取水平最近，不设上限。
-                            if (mounted or d2<=VEHICLE.horiz2) and (not best2 or d2<best2) then
-                                best,best2=c,d2
-                            end
-                        end
-                    end
-                    if not best then
-                        for _,c in ipairs(candidates) do
-                            local t=c.kind.type_hash
-                            if c.kind.models[u.model_hash] and per_type[t]==1
-                                and not id_count[c.id] and (mounted or t==VEHICLE.type) then
-                                if best then best=false;break end
-                                best=c
-                            end
-                        end
-                    end
-                    if best then
-                        unit_count[u.unit],id_count[best.id],choice[u.unit]=1,1,best
-                        vehicle_choice[u.model_hash]=best
                     end
                 end
+            end
+            while true do
+                local bestu,bestc,bestd=nil,nil,nil
+                for _,u in ipairs(units) do
+                    local body=u.model_hash==VEHICLE.body
+                    if VEHICLE.is[u.model_hash] and not choice[u.unit] then
+                        for _,c in ipairs(candidates) do
+                            if not id_count[c.id] and c.kind.models[u.model_hash]
+                                and ((c.kind.type_hash==VEHICLE.type)==body) then
+                                local d2=(u.x-c.x)^2+(u.y-c.y)^2
+                                if not bestd or d2<bestd then bestu,bestc,bestd=u,c,d2 end
+                            end
+                        end
+                    end
+                end
+                if not bestu then break end
+                unit_count[bestu.unit],id_count[bestc.id],choice[bestu.unit]=1,1,bestc
+                vehicle_choice[bestu.unit]=bestc
             end
         end
         -- 结构类的 unit 原点与网络对象坐标并不重合，两米内再给一次机会；
         -- 只有「一个单位对一个对象」互相唯一时才认，避免把邻近的另一台设备抢过来。
         local near_choice,near_units,near_ids={},{},{}
         for _,u in ipairs(units) do
-            if not choice[u.unit] then
+            if not choice[u.unit] and not VEHICLE.is[u.model_hash] then
                 for _,c in ipairs(candidates) do
                     if c.kind.models[u.model_hash] and not id_count[c.id]
                         and c.kind.type_hash~=VEHICLE.type then
@@ -1461,7 +1450,7 @@ return function(ot,profile)
             end
         end
         for _,u in ipairs(units) do
-            if not choice[u.unit] then
+            if not choice[u.unit] and not VEHICLE.is[u.model_hash] then
                 local pick=pinned[u.unit]
                 if not pick then
                     for _,row in pairs(type_only) do
@@ -1569,22 +1558,22 @@ return function(ot,profile)
             unresolved_log_time=now
             pcall(ot.log,'SENTRY-IDENTITY unresolved %d: %s',#blocked,table.concat(blocked,' '))
         end
-        -- 车载类型的配对结果：pick 出现说明走了唯一性豁免，missing 说明这个模型
-        -- 在场却没有能配上的对象。
+        -- 车载单位的配对结果：同型号可以有多台，按 unit 而不是模型记，
+        -- 否则两台车会互相覆盖，日志里只剩最后一次配对。
         if type(ot.log)=='function' then
-            for model,c in pairs(vehicle_choice) do
-                local last=vehicle_logged[model]
+            for unit,c in pairs(vehicle_choice) do
+                local last=vehicle_logged[unit]
                 if not last or now-last>=60 then
-                    vehicle_logged[model]=now
-                    pcall(ot.log,'SENTRY-IDENTITY vehicle model=%s type=%s pick=%s',model,c.kind.type_hash,tostring(c.id))
+                    vehicle_logged[unit]=now
+                    pcall(ot.log,'SENTRY-IDENTITY vehicle unit=%s type=%s pick=%s',tostring(unit),c.kind.type_hash,tostring(c.id))
                 end
             end
         end
-        -- FRV 挂件的网络类型不在清单里，认不出来时只能靠候选的距离分布判断：
-        -- 候选为 0 说明它附近没有任何已知类型的对象，非 0 说明是类型或距离不对。
+        -- 车载平台认不出来时只能靠候选的距离分布判断：候选为 0 说明附近没有任何
+        -- 已知类型的对象，非 0 说明是类型或距离不对。
         if type(ot.log)=='function' and candidates[1] then
             for _,u in ipairs(units) do
-                if VEHICLE.mounted[u.model_hash] and not choice[u.unit] then
+                if VEHICLE.is[u.model_hash] and not choice[u.unit] then
                     local last=vehicle_logged[u.model_hash]
                     if not last or now-last>=60 then
                         vehicle_logged[u.model_hash]=now
@@ -2697,11 +2686,11 @@ return function(ot,profile)
     local MAX_AGE,MAX_RECORDS,EPS2=0.08,128,0.001^2
     -- 结构类单位与网络对象坐标本来就是错开的（补给舱差半米），复核沿用同一套容差。
     local NEAR2=2.0^2
-    -- 车载武器的对象坐标固定在落点、不跟车，位置校验对它们没有意义，
-    -- 只靠 goid + 类型 + 模型核对。
-    local VEHICLE_TYPE='6d745627'
-    local function within(type_hash,a,b)
-        if type_hash==VEHICLE_TYPE then return true end
+    -- 车载平台（补给车车体与 FRV 挂件）的对象坐标固定在落点、不跟车，位置校验
+    -- 对它们没有意义。按模型判，不按类型：挂件的类型是从别的类型克隆出来的，
+    -- 按类型判会把一批静态对象一起放行。
+    local VEHICLE_MODEL={['9b2140378640432e']=true,['85c1edb038ec24e']=true,['444880f62ca7eae8']=true}
+    local function within(a,b)
         local dx,dy=a.x-b.x,a.y-b.y
         local dz=a.z-b.z
         return dx*dx+dy*dy+dz*dz<=NEAR2
@@ -2961,7 +2950,8 @@ return function(ot,profile)
             if not np then return nil,'snapshot_position_unavailable' end
         end
         local matches=not kind.position_field
-            or within(kind.type_hash,up,np)
+            or VEHICLE_MODEL[r.model_hash]==true
+            or within(up,np)
         return {record=r,unit_position=up,network_position=np or up,kind=kind,pair_matches=matches}
     end
     function api.snapshot(requested_world)
@@ -2980,18 +2970,25 @@ return function(ot,profile)
         end
         -- Drop every ambiguous participant; never redirect a saved Unit to a
         -- different GOID, even when the pair would match its current position.
+        -- 车载记录不参与这层配对：它们之间无法用位置区分（坐标钉在落点），
+        -- 同型号两辆车会互相计数，而且会污染同类型静态对象的计数。
         local unit_counts,id_counts={},{}
         for i,u in ipairs(valid) do
-            for j,n in ipairs(valid) do
-                if n.kind.models[u.record.model_hash]
-                    and within(n.kind.type_hash,u.unit_position,n.network_position) then
-                    unit_counts[i]=(unit_counts[i] or 0)+1;id_counts[j]=(id_counts[j] or 0)+1
+            if not VEHICLE_MODEL[u.record.model_hash] then
+                for j,n in ipairs(valid) do
+                    if not VEHICLE_MODEL[n.record.model_hash] and n.kind.models[u.record.model_hash]
+                        and within(u.unit_position,n.network_position) then
+                        unit_counts[i]=(unit_counts[i] or 0)+1;id_counts[j]=(id_counts[j] or 0)+1
+                    end
                 end
             end
         end
         local retained,out={},{}
         for i,item in ipairs(valid) do
-            if item.pair_matches and unit_counts[i]==1 and id_counts[i]==1 then
+            -- 车载记录的身份已由 identity 层一对一配对确定，这里只核对 goid、
+            -- 类型与模型，不再要求位置计数唯一。
+            if item.pair_matches and (VEHICLE_MODEL[item.record.model_hash]
+                or (unit_counts[i]==1 and id_counts[i]==1)) then
                 local saved=item.record;retained[#retained+1]=saved
                 local r=copy_record(saved)
                 r.x,r.y,r.z=item.unit_position.x,item.unit_position.y,item.unit_position.z
@@ -4052,479 +4049,6 @@ module.update=function(dt)
     return update_core(dt)
 end
 return module
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
