@@ -234,25 +234,38 @@ local function scan_pos(session,id)
     return string.format('(%.2f,%.2f,%.2f)',x,y,z)
 end
 
--- 车载武器同族类型里，谁是那门枪只能靠开火时哪个槽在掉来判断。
--- 这三类的字段只在离线表里有 4 个真名（position/rotation/fire_mode/
--- rounds_remaining），其余用 8 字符碰撞名代替：引擎按 murmur64 高 32 位查字段，
--- 碰撞名与目标槽同 hash 即可读到值。只列 type=INT 的槽（VSLOT 已确认位宽），
--- 非标量槽不碰；三个类型的字段表都含这些条目。
+-- 车载武器同族类型的 26 个槽全部列出。其中只有 6 个槽在离线名表里有真名
+-- （position/rotation/fire_mode/rounds_remaining/magazines_remaining/chamber_empty），
+-- 其余用 8 字符碰撞名代替：引擎按 murmur64 高 32 位查字段，碰撞名与目标槽同 hash
+-- 即可读到值。值不是 number 的槽（position/rotation 向量）跳过。
 local GR_WATCH={['6876b30a']=true,['b697955d']=true,['def25ee4']=true}
 local GR_FIELDS={
     {'50ac6619','!!!`/U/6'},
+    {'8bbeb160','position'},
+    {'20605662','rotation'},
+    {'2d27198c','!!!/U7pu'},
+    {'98b4aaf0','!!#8fIFy'},
     {'c336a25c','!!!#1Mot'},
+    {'3132608f','!!!^Lg{;'},
     {'67526982','!!!4pf30'},
+    {'31182caf','!!!8`8-C'},
+    {'49c250a6','fire_mode'},
     {'31f86165','!!!?!x;['},
     {'09d8bef4','!!!$6/rV'},
+    {'3ccffa7f','!!!rWb7E'},
+    {'c20428c6','!!!{1l[_'},
+    {'6d1d5cfb','!!!E@(57'},
     {'cd889dbc','!!!E;iQn'},
     {'788b9753','!!$.dv4k'},
     {'99901914','!!!DFLRh'},
     {'1dd07f05','!!#5r&CF'},
+    {'39d141d6','!!!7~Gkd'},
+    {'6f3ab277','!!!n-ks{'},
+    {'4cbcc2a2','!!!5c7Qm'},
     {'7030c54e','!!!.PY:K'},
     {'ec64918b','magazines_remaining'},
     {'d7a5d63e','rounds_remaining'},
+    {'4a893e74','chamber_empty'},
 }
 local GR_INTERVAL=0.25
 local gr_state,gk_at={},nil
@@ -288,8 +301,46 @@ local function gr_poll(now)
     end
 end
 
+-- 全局弹药槽观察：对场上每个已定类型的对象读 rounds_remaining / magazines_remaining
+-- （真名；类型没声明该字段时 pcall 会接住）。读数变化才打一行，用来确认实时弹量
+-- 是不是挂在车载武器对象以外的对象上。
+local GW_INTERVAL=0.5
+local GW_RETRY=5
+local gw_last,gw_val,gw_bad={},nil,{}
+
+local function gw_poll(now)
+    if gw_last~=nil and now-gw_last<GW_INTERVAL then return end
+    gw_last=now
+    local S=type(ot.engine)=='table' and ot.engine or {}
+    local GS=S.GameSession or {}
+    if type(GS.game_object_field)~='function' or scan_session==nil then return end
+    for id,hash in pairs(scan_known) do
+        if hash~='?' then
+            local retry=gw_bad[id]
+            if retry==nil or now>=retry then
+                local ok,v=pcall(GS.game_object_field,scan_session,id,'rounds_remaining')
+                if ok and type(v)=='number' then
+                    gw_bad[id]=nil
+                    local ok2,m=pcall(GS.game_object_field,scan_session,id,'magazines_remaining')
+                    local key=string.format('%s/%s',tostring(v),
+                        ok2 and type(m)=='number' and tostring(m) or '-')
+                    local was=gw_val[id]
+                    if was~=key then
+                        gw_val[id]=key
+                        scan_log('SENTRY-GW goid=%s type=%s ammo=%s%s',tostring(id),hash,key,
+                            was and (' was '..was) or '')
+                    end
+                else
+                    gw_bad[id]=now+GW_RETRY
+                end
+            end
+        end
+    end
+end
+
 local function scan_tick(now)
     gr_poll(now)
+    gw_poll(now)
     if scan_started==nil then scan_started=now end
     if not scan_checked then
         scan_checked=true
