@@ -234,40 +234,32 @@ local function scan_pos(session,id)
     return string.format('(%.2f,%.2f,%.2f)',x,y,z)
 end
 
--- 车载武器同族类型的 26 个槽全部列出。其中只有 6 个槽在离线名表里有真名
--- （position/rotation/fire_mode/rounds_remaining/magazines_remaining/chamber_empty），
--- 其余用 8 字符碰撞名代替：引擎按 murmur64 高 32 位查字段，碰撞名与目标槽同 hash
--- 即可读到值。值不是 number 的槽（position/rotation 向量）跳过。
+-- 车载武器同族类型的槽全部列出，只保留标量槽（type 1 整数 / type 0 布尔）。
+-- 其中只有 6 个槽在离线名表里有真名（position/rotation/fire_mode/rounds_remaining/
+-- magazines_remaining/chamber_empty），其余用 8 字符碰撞名代替：引擎按 murmur64
+-- 高 32 位查字段，碰撞名与目标槽同 hash 即可读到值。type 2/4/9/10 的槽不读。
 local GR_WATCH={['6876b30a']=true,['b697955d']=true,['def25ee4']=true}
 local GR_FIELDS={
     {'50ac6619','!!!`/U/6'},
-    {'8bbeb160','position'},
-    {'20605662','rotation'},
     {'2d27198c','!!!/U7pu'},
-    {'98b4aaf0','!!#8fIFy'},
     {'c336a25c','!!!#1Mot'},
     {'3132608f','!!!^Lg{;'},
     {'67526982','!!!4pf30'},
-    {'31182caf','!!!8`8-C'},
     {'49c250a6','fire_mode'},
     {'31f86165','!!!?!x;['},
     {'09d8bef4','!!!$6/rV'},
     {'3ccffa7f','!!!rWb7E'},
-    {'c20428c6','!!!{1l[_'},
-    {'6d1d5cfb','!!!E@(57'},
     {'cd889dbc','!!!E;iQn'},
     {'788b9753','!!$.dv4k'},
     {'99901914','!!!DFLRh'},
     {'1dd07f05','!!#5r&CF'},
     {'39d141d6','!!!7~Gkd'},
-    {'6f3ab277','!!!n-ks{'},
-    {'4cbcc2a2','!!!5c7Qm'},
     {'7030c54e','!!!.PY:K'},
     {'ec64918b','magazines_remaining'},
     {'d7a5d63e','rounds_remaining'},
     {'4a893e74','chamber_empty'},
 }
-local GR_INTERVAL=0.25
+local GR_INTERVAL=0.5
 local gr_state,gk_at={},nil
 
 local function gr_poll(now)
@@ -284,9 +276,18 @@ local function gr_poll(now)
             if live and match==true then
                 local parts={}
                 for i=1,#GR_FIELDS do
+                    local fh=GR_FIELDS[i][1]
                     local ok,v=pcall(GS.game_object_field,scan_session,id,GR_FIELDS[i][2])
-                    if ok and type(v)=='number' then
-                        parts[#parts+1]=string.format('%s=%s',GR_FIELDS[i][1],tostring(v))
+                    if ok and v~=nil then
+                        local shown
+                        if type(v)=='number' then shown=tostring(v)
+                        elseif type(v)=='boolean' then shown=v and 'T' or 'F'
+                        else
+                            local sok,s=pcall(tostring,v)
+                            shown=(sok and s or '?')
+                            if #shown>20 then shown=shown:sub(1,20) end
+                        end
+                        parts[#parts+1]=string.format('%s=%s',fh,shown)
                     end
                 end
                 local key=table.concat(parts,',')
