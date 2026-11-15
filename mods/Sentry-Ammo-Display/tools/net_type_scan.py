@@ -234,11 +234,27 @@ local function scan_pos(session,id)
     return string.format('(%.2f,%.2f,%.2f)',x,y,z)
 end
 
--- 车载武器同族类型里，谁是那门枪只能靠开火时哪个在掉来判断。只读这三类的
--- rounds_remaining / magazines_remaining / chamber_empty：三个名字都来自离线
--- 字段表，且读取前先 is_type 确认对象仍然存活，避免对失效 id 取值。
+-- 车载武器同族类型里，谁是那门枪只能靠开火时哪个槽在掉来判断。
+-- 这三类的字段只在离线表里有 4 个真名（position/rotation/fire_mode/
+-- rounds_remaining），其余用 8 字符碰撞名代替：引擎按 murmur64 高 32 位查字段，
+-- 碰撞名与目标槽同 hash 即可读到值。只列 type=INT 的槽（VSLOT 已确认位宽），
+-- 非标量槽不碰；三个类型的字段表都含这些条目。
 local GR_WATCH={['6876b30a']=true,['b697955d']=true,['def25ee4']=true}
-local GR_INTERVAL=0.5
+local GR_FIELDS={
+    {'50ac6619','!!!`/U/6'},
+    {'c336a25c','!!!#1Mot'},
+    {'67526982','!!!4pf30'},
+    {'31f86165','!!!?!x;['},
+    {'09d8bef4','!!!$6/rV'},
+    {'cd889dbc','!!!E;iQn'},
+    {'788b9753','!!$.dv4k'},
+    {'99901914','!!!DFLRh'},
+    {'1dd07f05','!!#5r&CF'},
+    {'7030c54e','!!!.PY:K'},
+    {'ec64918b','magazines_remaining'},
+    {'d7a5d63e','rounds_remaining'},
+}
+local GR_INTERVAL=0.25
 local gr_state,gk_at={},nil
 
 local function gr_poll(now)
@@ -253,18 +269,19 @@ local function gr_poll(now)
         if GR_WATCH[hash] and name then
             local live,match=pcall(GS.game_object_is_type,scan_session,id,name)
             if live and match==true then
-                local ok,r=pcall(GS.game_object_field,scan_session,id,'rounds_remaining')
-                if ok and type(r)=='number' then
-                    local mok,m=pcall(GS.game_object_field,scan_session,id,'magazines_remaining')
-                    local cok,c=pcall(GS.game_object_field,scan_session,id,'chamber_empty')
-                    local mtxt=(mok and type(m)=='number') and tostring(m) or '?'
-                    local ctxt=(cok and type(c)=='boolean') and tostring(c) or '?'
-                    local key=string.format('%d|%s|%s',r,mtxt,ctxt)
-                    if gr_state[id]~=key then
-                        scan_log('SENTRY-GR goid=%s type=%s rounds=%d mags=%s empty=%s was=%s',
-                            tostring(id),hash,r,mtxt,ctxt,tostring(gr_state[id] or 'nil'))
-                        gr_state[id]=key
+                local parts={}
+                for i=1,#GR_FIELDS do
+                    local ok,v=pcall(GS.game_object_field,scan_session,id,GR_FIELDS[i][2])
+                    if ok and type(v)=='number' then
+                        parts[#parts+1]=string.format('%s=%s',GR_FIELDS[i][1],tostring(v))
                     end
+                end
+                local key=table.concat(parts,',')
+                if key~='' and gr_state[id]~=key then
+                    local was=gr_state[id]
+                    gr_state[id]=key
+                    scan_log('SENTRY-GF goid=%s type=%s %s%s',tostring(id),hash,key,
+                        was and (' was '..was) or '')
                 end
             end
         end
