@@ -646,6 +646,44 @@ return function(ot, profile, identity)
                     if extra_ok and (type(extra)=='boolean' or finite(extra)) then row.aux[field_name]=extra end
                 end
             end
+            -- 车载枪械的 rounds_remaining 恒定，看不出真弹药在哪个槽。只读声明为
+            -- 整数或浮点的字段：按名字读非标量字段会触发引擎原生断言，pcall 接不住。
+            if kind.type_hash=='6876b30a' then
+                local info_ok,info=pcall(Net.object_info,kind.call)
+                if info_ok and type(info)=='table' and type(info.fields)=='table' then
+                    local prev=row.vector or {}
+                    local cur,shape,changed={},{},{}
+                    for slot=1,#kind.fields do
+                        local field=info.fields[slot]
+                        if type(field)=='table' and type(field.id)=='string' then
+                            if not row.schema_logged then
+                                shape[#shape+1]=string.format('%d:%s/t%s/b%s',slot,field.id,
+                                    tostring(field.type),tostring(field.bits))
+                            end
+                            if field.type==Net.INT or field.type==Net.FLOAT then
+                                local read_ok,read=pcall(GS.game_object_field,ctx.session,goid,field.id)
+                                if read_ok and finite(read) then
+                                    cur[slot]=read
+                                    if prev[slot]~=read then
+                                        changed[#changed+1]=string.format('%d:%s=%s<-%s',slot,field.id,
+                                            tostring(read),tostring(prev[slot]))
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    row.vector=cur
+                    if type(ot.log)=='function' then
+                        if not row.schema_logged and #shape>0 then
+                            row.schema_logged=true
+                            pcall(ot.log,'SENTRY-VGUN goid=%s schema %s',tostring(goid),table.concat(shape,' '))
+                        end
+                        if #changed>0 then
+                            pcall(ot.log,'SENTRY-VGUN goid=%s value %s',tostring(goid),table.concat(changed,' '))
+                        end
+                    end
+                end
+            end
         end
         if heat then
             temperature_seen=true;count.heat_returned=count.heat_returned+1
