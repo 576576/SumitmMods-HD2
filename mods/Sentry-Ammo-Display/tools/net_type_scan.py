@@ -307,7 +307,8 @@ end
 -- 是不是挂在车载武器对象以外的对象上。
 local GW_INTERVAL=0.5
 local GW_RETRY=5
-local gw_last,gw_val,gw_bad={},nil,{}
+local gw_last=nil
+local gw_val,gw_bad={},{}
 
 local function gw_poll(now)
     if gw_last~=nil and now-gw_last<GW_INTERVAL then return end
@@ -339,9 +340,19 @@ local function gw_poll(now)
     end
 end
 
+-- 探针自身出错时只记一行，不能让它把类型扫描一起拖死（错误进 pcall 就无声无息）。
+local probe_err={}
+local function probe_guard(tag,fn,now)
+    local ok,err=pcall(fn,now)
+    if not ok and not probe_err[tag] then
+        probe_err[tag]=true
+        scan_log('SENTRY-PROBE %s failed: %s',tag,tostring(err))
+    end
+end
+
 local function scan_tick(now)
-    gr_poll(now)
-    gw_poll(now)
+    probe_guard('gr',gr_poll,now)
+    probe_guard('gw',gw_poll,now)
     if scan_started==nil then scan_started=now end
     if not scan_checked then
         scan_checked=true
