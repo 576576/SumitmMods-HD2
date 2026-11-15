@@ -646,6 +646,24 @@ return function(ot, profile, identity)
                     if extra_ok and (type(extra)=='boolean' or finite(extra)) then row.aux[field_name]=extra end
                 end
             end
+            -- 车载枪械的 rounds_remaining 恒定，需要知道每个槽的类型与位宽才能判断
+            -- 它是不是被位宽截断了。只打印 schema 元数据，不读任何字段值。
+            if kind.type_hash=='6876b30a' and not row.slot_logged then
+                local info_ok,info=pcall(Net.object_info,kind.call)
+                if info_ok and type(info)=='table' and type(info.fields)=='table' then
+                    local parts={}
+                    for slot=1,#kind.fields do
+                        local field=info.fields[slot]
+                        if type(field)=='table' then
+                            parts[#parts+1]=string.format('%d:%s/%s',slot,tostring(field.type),tostring(field.bits))
+                        end
+                    end
+                    row.slot_logged=true
+                    if type(ot.log)=='function' and #parts>0 then
+                        pcall(ot.log,'SENTRY-VSLOT type=%s %s',kind.type_hash,table.concat(parts,' '))
+                    end
+                end
+            end
         end
         if heat then
             temperature_seen=true;count.heat_returned=count.heat_returned+1
