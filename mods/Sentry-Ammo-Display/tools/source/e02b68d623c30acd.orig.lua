@@ -648,7 +648,7 @@ return function(ot, profile, identity)
             end
             -- 车载枪械的 rounds_remaining 恒定，需要知道每个槽的类型与位宽才能判断
             -- 它是不是被位宽截断了。只打印 schema 元数据，不读任何字段值。
-            if kind.type_hash=='26acc614' and not row.slot_logged then
+            if kind.type_hash=='17db8107' and not row.slot_logged then
                 local info_ok,info=pcall(Net.object_info,kind.call)
                 if info_ok and type(info)=='table' and type(info.fields)=='table' then
                     local parts={}
@@ -795,7 +795,7 @@ return function(ot,profile)
     -- 三项合成一张表，只占一个 upvalue：下面那个大函数的 60 个名额已经很紧。
     local VEHICLE={body='9b2140378640432e',type='6d745627',
         is={['9b2140378640432e']=true,['85c1edb038ec24e']=true,['444880f62ca7eae8']=true},
-        gun={['26acc614']=true}}
+        gun={['6876b30a']=true}}
     -- 这个 unit 与这个对象在位置上是否是同一个（容差 EPS2）。
     local function within(u,c)
         -- 车载平台一律不走这层：在这里按距离命中会把同一个对象重复计数，
@@ -3324,9 +3324,8 @@ return {
     -- 减到离墙顶约 0.65 米；再往下会陷进墙体，被深度缓冲挡住。
     -- 补给车车体原点在车底，车斗上的炮塔安装盘高 1.05 米、炮塔再高半米多，
     -- 炮塔顶约 1.65 米。全局 2.5 米正好在炮塔顶上方约 0.85 米，不再额外偏移。
-    type_lift_delta={['17db8107']=-0.6,['26acc614']=-0.6,['4e64c4dc']=-1.75,['6d745627']=0.0},
+    type_lift_delta={['17db8107']=-0.6,['6876b30a']=-0.6,['4e64c4dc']=-1.75,['6d745627']=0.0},
 }
-
 end)()
 
 local network,identity,census,camera_candidates,camera,camera_select,labels,snapshot

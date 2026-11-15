@@ -234,7 +234,44 @@ local function scan_pos(session,id)
     return string.format('(%.2f,%.2f,%.2f)',x,y,z)
 end
 
+-- 车载武器同族类型里，谁是那门枪只能靠开火时哪个在掉来判断。只读这三类的
+-- rounds_remaining / magazines_remaining / chamber_empty：三个名字都来自离线
+-- 字段表，且读取前先 is_type 确认对象仍然存活，避免对失效 id 取值。
+local GR_WATCH={['6876b30a']=true,['b697955d']=true,['def25ee4']=true}
+local GR_INTERVAL=0.5
+local gr_state,gk_at={},nil
+
+local function gr_poll(now)
+    if gk_at~=nil and now-gk_at<GR_INTERVAL then return end
+    gk_at=now
+    local S=type(ot.engine)=='table' and ot.engine or {}
+    local GS=S.GameSession or {}
+    if type(GS.game_object_field)~='function' or type(GS.game_object_is_type)~='function'
+        or scan_session==nil then return end
+    for id,hash in pairs(scan_known) do
+        local name=scan_call[id]
+        if GR_WATCH[hash] and name then
+            local live,match=pcall(GS.game_object_is_type,scan_session,id,name)
+            if live and match==true then
+                local ok,r=pcall(GS.game_object_field,scan_session,id,'rounds_remaining')
+                if ok and type(r)=='number' then
+                    local mok,m=pcall(GS.game_object_field,scan_session,id,'magazines_remaining')
+                    local cok,c=pcall(GS.game_object_field,scan_session,id,'chamber_empty')
+                    local key=string.format('%d|%s|%s',r,tostring(mok and m or '?'),tostring(cok and c or '?'))
+                    if gr_state[id]~=key then
+                        scan_log('SENTRY-GR goid=%s type=%s rounds=%d mags=%s empty=%s was=%s',
+                            tostring(id),hash,r,tostring(mok and m or '?'),
+                            tostring(cok and c or '?'),tostring(gr_state[id] or 'nil'))
+                        gr_state[id]=key
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function scan_tick(now)
+    gr_poll(now)
     if scan_started==nil then scan_started=now end
     if not scan_checked then
         scan_checked=true
