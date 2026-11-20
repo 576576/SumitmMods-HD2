@@ -32,6 +32,10 @@
 `SENTRY-AMMO version` 有了、但 `SENTRY-SCAN selfcheck` 没有 → 探针入口没跑起来，
 不是「没观测到」。1.5.55 就是这么挂了整整一轮。
 
+日志里**完全找不到某一版的 `version=` 行**，且文件 mtime 停在上一次干净退出的时间 →
+那一版是硬崩（CTD），引擎的日志缓冲没落盘。不要判成「没装上」；对照已安装目录的
+`manifest.json` 版本与 `core/*.lua` 的时间戳确认装的是哪一版。
+
 ## 工具
 
 | 位置 | 用途 |
@@ -62,5 +66,12 @@ assert "%08x" % thin_hash(idstring64(name)) == field_hash
   arithmetic on a table。时间戳变量单独赋值。
 - 只读 schema 声明过的字段；**拿 `field.id` 当字段名会触发引擎断言，`pcall` 接不住，必崩**。
   详见 [network-identity.md](network-identity.md)。
+- **"这个类型声明过该字段" 是按类型逐一成立的，不是按对象**。同一个字段名在 A 类型上能读，
+  在 B 类型上就是原生断言。所以凡是"遍历场上所有对象读同一个字段"的探针，必须先按类型过滤：
+  `types_full.json` 里该类型确实声明了这个 hash 才读。1.5.56 就是少了这一步 ——
+  `gw_poll` 对 `scan_known` 的每个对象读 `rounds_remaining`，468 个类型里只有 121 个声明了它，
+  扫描启动 15 s 后（舰桥就在扫）第一发就 CTD，连日志都没来得及落盘。
+  白名单从 `types_full.json` 生成（`{'d7a5d63e','ec64918b'} <= fields`），`probe_smoke.py`
+  会断言它没漏没多。
 - 读字段前先 `game_object_is_type` 确认对象还活着。
 - 探针只碰标量槽（`type` 1 整数 / 0 布尔）。`type` 2/4/9/10 的槽没验证过，不要顺手读。
